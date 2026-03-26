@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Calculadora LU (Doolittle, Crout, Cholesky)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        input::-webkit-outer-spin-button,
+        input::-webkit-inner-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+        .matrix-grid {
+            display: grid;
+            gap: 8px;
+            padding: 10px;
+            background: #f8fafc;
+            border-radius: 8px;
+            border: 1px solid #e2e8f0;
+        }
+        .matrix-cell {
+            width: 100%;
+            height: 40px;
+            text-align: center;
+            border-radius: 4px;
+            border: 1px solid #cbd5e1;
+        }
+        .result-matrix {
+            font-family: monospace;
+            font-size: 0.9rem;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 min-h-screen text-slate-900">
+
+    <div class="max-w-5xl mx-auto px-4 py-8">
+        <header class="text-center mb-10">
+            <h1 class="text-4xl font-extrabold text-indigo-700 mb-2">Calculadora de Factorización LU</h1>
+            <p class="text-slate-500">Resuelve sistemas de ecuaciones paso a paso (Máx 6x6)</p>
+        </header>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            <!-- Configuración y Entrada -->
+            <div class="lg:col-span-1 space-y-6">
+                <section class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+                    <h2 class="text-xl font-bold mb-4 text-slate-700">Configuración</h2>
+                    
+                    <div class="mb-4">
+                        <label class="block text-sm font-medium mb-1">Dimensión (n):</label>
+                        <input type="number" id="dimension" value="3" min="2" max="6" 
+                               class="w-full p-2 border border-slate-300 rounded focus:ring-2 focus:ring-indigo-500 outline-none"
+                               onchange="createMatrixInputs()">
+                    </div>
+
+                    <div class="mb-4">
+                        <label class="block text-sm font-medium mb-1">Método:</label>
+                        <select id="method" class="w-full p-2 border border-slate-300 rounded focus:ring-2 focus:ring-indigo-500 outline-none">
+                            <option value="doolittle">Doolittle (L con diagonal de 1s)</option>
+                            <option value="crout">Crout (U con diagonal de 1s)</option>
+                            <option value="cholesky">Cholesky (A = LLᵀ)</option>
+                        </select>
+                    </div>
+
+                    <button onclick="solveSystem()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-4 rounded-lg transition-colors">
+                        Calcular Solución
+                    </button>
+                </section>
+
+                <div id="alert-box" class="hidden p-4 rounded-lg text-sm font-medium"></div>
+            </div>
+
+            <!-- Matriz de entrada -->
+            <div class="lg:col-span-2">
+                <section class="bg-white p-6 rounded-xl shadow-sm border border-slate-200 h-full">
+                    <h2 class="text-xl font-bold mb-4 text-slate-700">Sistema [A][x] = [b]</h2>
+                    <div class="overflow-x-auto">
+                        <div id="matrix-container" class="inline-flex items-center gap-4">
+                            <!-- Inyectado por JS -->
+                        </div>
+                    </div>
+                    <p class="text-xs text-slate-400 mt-4 italic">* Ingrese los coeficientes de la matriz A y los términos independientes en la columna b.</p>
+                </section>
+            </div>
+        </div>
+
+        <!-- Resultados -->
+        <div id="results-section" class="hidden mt-10 space-y-8 animate-in fade-in duration-500">
+            <h2 class="text-2xl font-bold text-slate-800 border-b pb-2">Resultados de la Descomposición</h2>
+            
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div class="bg-white p-5 rounded-lg shadow-sm border border-slate-200">
+                    <h3 class="font-bold text-indigo-600 mb-3 text-lg">Matriz L (Triangular Inferior)</h3>
+                    <div id="l-matrix-display" class="result-matrix overflow-x-auto"></div>
+                </div>
+                <div class="bg-white p-5 rounded-lg shadow-sm border border-slate-200">
+                    <h3 class="font-bold text-indigo-600 mb-3 text-lg">Matriz U (Triangular Superior)</h3>
+                    <div id="u-matrix-display" class="result-matrix overflow-x-auto"></div>
+                </div>
+            </div>
+
+            <div class="bg-indigo-50 p-6 rounded-xl border border-indigo-100">
+                <h3 class="font-bold text-indigo-800 mb-4 text-xl">Solución del Sistema</h3>
+                <div id="solution-display" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-4">
+                    <!-- Soluciones x1, x2... -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function createMatrixInputs() {
+            const n = parseInt(document.getElementById('dimension').value);
+            if (n < 2 || n > 6) return;
+
+            const container = document.getElementById('matrix-container');
+            container.innerHTML = '';
+
+            // Crear Grid para A
+            const aGrid = document.createElement('div');
+            aGrid.className = 'matrix-grid';
+            aGrid.style.gridTemplateColumns = `repeat(${n}, 60px)`;
+            
+            for (let i = 0; i < n; i++) {
+                for (let j = 0; j < n; j++) {
+                    const input = document.createElement('input');
+                    input.type = 'number';
+                    input.id = `a-${i}-${j}`;
+                    input.className = 'matrix-cell focus:border-indigo-500 outline-none';
+                    // Valor por defecto (matriz identidad o similar)
+                    input.value = (i === j) ? 2 : 1;
+                    aGrid.appendChild(input);
+                }
+            }
+
+            // Separador visual
+            const separator = document.createElement('div');
+            separator.innerHTML = '<span class="text-2xl font-bold text-slate-400">× [x] =</span>';
+            
+            // Columna b
+            const bGrid = document.createElement('div');
+            bGrid.className = 'matrix-grid';
+            bGrid.style.gridTemplateColumns = '60px';
+            for (let i = 0; i < n; i++) {
+                const input = document.createElement('input');
+                input.type = 'number';
+                input.id = `b-${i}`;
+                input.className = 'matrix-cell bg-indigo-50 border-indigo-200 focus:border-indigo-500 outline-none';
+                input.value = 10;
+                bGrid.appendChild(input);
+            }
+
+            container.appendChild(aGrid);
+            container.appendChild(separator);
+            container.appendChild(bGrid);
+            
+            // Ocultar resultados previos
+            document.getElementById('results-section').classList.add('hidden');
+        }
+
+        function showAlert(msg, type = 'error') {
+            const box = document.getElementById('alert-box');
+            box.innerText = msg;
+            box.className = `p-4 rounded-lg text-sm font-medium ${type === 'error' ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'}`;
+            box.classList.remove('hidden');
+            setTimeout(() => box.classList.add('hidden'), 5000);
+        }
+
+        function getMatrixData() {
+            const n = parseInt(document.getElementById('dimension').value);
+            let A = Array.from({ length: n }, () => new Array(n).fill(0));
+            let b = new Array(n).fill(0);
+
+            for (let i = 0; i < n; i++) {
+                for (let j = 0; j < n; j++) {
+                    A[i][j] = parseFloat(document.getElementById(`a-${i}-${j}`).value) || 0;
+                }
+                b[i] = parseFloat(document.getElementById(`b-${i}`).value) || 0;
+            }
+            return { A, b, n };
+        }
+
+        function displayMatrix(id, matrix, n) {
+            const el = document.getElementById(id);
+            let html = '<table class="w-full text-center border-collapse">';
+            for (let i = 0; i < n; i++) {
+                html += '<tr>';
+                for (let j = 0; j < n; j++) {
+                    const val = matrix[i][j].toFixed(3);
+                    html += `<td class="border border-slate-100 p-2 ${matrix[i][j] === 0 ? 'text-slate-300' : ''}">${val}</td>`;
+                }
+                html += '</tr>';
+            }
+            html += '</table>';
+            el.innerHTML = html;
+        }
+
+        function solveSystem() {
+            const { A, b, n } = getMatrixData();
+            const method = document.getElementById('method').value;
+            let L = Array.from({ length: n }, () => new Array(n).fill(0));
+            let U = Array.from({ length: n }, () => new Array(n).fill(0));
+
+            try {
+                if (method === 'doolittle') {
+                    // Factorización Doolittle
+                    for (let i = 0; i < n; i++) {
+                        L[i][i] = 1;
+                        for (let k = i; k < n; k++) {
+                            let sum = 0;
+                            for (let j = 0; j < i; j++) sum += (L[i][j] * U[j][k]);
+                            U[i][k] = A[i][k] - sum;
+                        }
+                        for (let k = i + 1; k < n; k++) {
+                            let sum = 0;
+                            for (let j = 0; j < i; j++) sum += (L[k][j] * U[j][i]);
+                            if (U[i][i] === 0) throw new Error("División por cero. La matriz requiere pivoteo.");
+                            L[k][i] = (A[k][i] - sum) / U[i][i];
+                        }
+                    }
+                } else if (method === 'crout') {
+                    // Factorización Crout
+                    for (let j = 0; j < n; j++) {
+                        U[j][j] = 1;
+                        for (let i = j; i < n; i++) {
+                            let sum = 0;
+                            for (let k = 0; k < j; k++) sum += L[i][k] * U[k][j];
+                            L[i][j] = A[i][j] - sum;
+                        }
+                        for (let i = j + 1; i < n; i++) {
+                            let sum = 0;
+                            for (let k = 0; k < j; k++) sum += L[j][k] * U[k][i];
+                            if (L[j][j] === 0) throw new Error("División por cero. Intente con Doolittle.");
+                            U[j][i] = (A[j][i] - sum) / L[j][j];
+                        }
+                    }
+                } else if (method === 'cholesky') {
+                    // Factorización Cholesky (A = L*L^T)
+                    // Validar simetría
+                    for (let i = 0; i < n; i++) {
+                        for (let j = 0; j < n; j++) {
+                            if (Math.abs(A[i][j] - A[j][i]) > 1e-6) throw new Error("Cholesky requiere matriz simétrica.");
+                        }
+                    }
+                    for (let i = 0; i < n; i++) {
+                        for (let j = 0; j <= i; j++) {
+                            let sum = 0;
+                            for (let k = 0; k < j; k++) sum += L[i][k] * L[j][k];
+                            if (i === j) {
+                                let val = A[i][i] - sum;
+                                if (val <= 0) throw new Error("La matriz no es definida positiva.");
+                                L[i][j] = Math.sqrt(val);
+                            } else {
+                                L[i][j] = (A[i][j] - sum) / L[j][j];
+                            }
+                        }
+                    }
+                    // Para Cholesky, U es la transpuesta de L
+                    for (let i = 0; i < n; i++) {
+                        for (let j = 0; j < n; j++) U[i][j] = L[j][i];
+                    }
+                }
+
+                // Resolver Ly = b (Sustitución hacia adelante)
+                let y = new Array(n).fill(0);
+                for (let i = 0; i < n; i++) {
+                    let sum = 0;
+                    for (let j = 0; j < i; j++) sum += L[i][j] * y[j];
+                    y[i] = (b[i] - sum) / L[i][i];
+                }
+
+                // Resolver Ux = y (Sustitución hacia atrás)
+                let x = new Array(n).fill(0);
+                for (let i = n - 1; i >= 0; i--) {
+                    let sum = 0;
+                    for (let j = i + 1; j < n; j++) sum += U[i][j] * x[j];
+                    x[i] = (y[i] - sum) / U[i][i];
+                }
+
+                // Mostrar resultados
+                displayResults(L, U, x, n);
+
+            } catch (err) {
+                showAlert(err.message);
+                document.getElementById('results-section').classList.add('hidden');
+            }
+        }
+
+        function displayResults(L, U, x, n) {
+            document.getElementById('results-section').classList.remove('hidden');
+            displayMatrix('l-matrix-display', L, n);
+            displayMatrix('u-matrix-display', U, n);
+
+            const solDiv = document.getElementById('solution-display');
+            solDiv.innerHTML = '';
+            x.forEach((val, idx) => {
+                const card = document.createElement('div');
+                card.className = 'bg-white p-3 rounded-lg border-2 border-indigo-200 text-center shadow-sm';
+                card.innerHTML = `
+                    <div class="text-xs font-bold text-indigo-400 uppercase">x${idx + 1}</div>
+                    <div class="text-xl font-mono text-slate-800">${val.toFixed(4)}</div>
+                `;
+                solDiv.appendChild(card);
+            });
+            
+            window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+        }
+
+        // Inicializar
+        window.onload = createMatrixInputs;
+    </script>
+</body>
+</html>
